@@ -1,0 +1,302 @@
+// ==========================================
+// ১. tailwind.config.js (প্রোজেক্ট রুট ফোল্ডারে)
+// ==========================================
+/** @type {import('tailwindcss').Config} */
+module.exports = {
+  content: [
+    "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    "./components/**/*.{js,ts,jsx,tsx,mdx}",
+  ],
+  theme: {
+    extend: {},
+  },
+  plugins: [],
+}
+
+
+// ==========================================
+// ২. app/globals.css (গ্লোবাল স্টাইল)
+// ==========================================
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .glass-card { 
+    background: rgba(15, 23, 42, 0.65); 
+    backdrop-filter: blur(16px); 
+    border: 1px solid rgba(255, 255, 255, 0.05); 
+  }
+  .btn-gradient { 
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%); 
+  }
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #020617; /* slate-950 */
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: #0b0f19; }
+::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+
+
+// ==========================================
+// ৩. app/layout.js (হেড এবং স্ক্রিপ্ট লোডার)
+// ==========================================
+import './globals.css'
+
+export const metadata = {
+  title: 'SportsX Web - TMA Player Engine',
+  description: 'Cloud-Optimized Zero-Lag Streaming',
+}
+
+export default function RootLayout({ children }) {
+  return (
+    <html lang="bn">
+      <head>
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+        <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+        <script src="https://telegram.org/js/telegram-web-app.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
+      </head>
+      <body>{children}</body>
+    </html>
+  )
+}
+
+
+// ==========================================
+// ৪. app/page.js (সম্পূর্ণ মেইন অ্যাপ্লিকেশন কোড)
+// ==========================================
+"use client";
+import { useEffect, useState, useRef } from 'react';
+
+export default function SportsXApp() {
+    // Firebase Config
+    const firebaseConfig = {
+        apiKey: "AIzaSyDCFbq0COr2iv2hJQWR_dim0sPA2-RiTqY",
+        authDomain: "sportsxpro-882c4.firebaseapp.com",
+        databaseURL: "https://sportsxpro-882c4-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "sportsxpro-882c4",
+        storageBucket: "sportsxpro-882c4.firebasestorage.app",
+        messagingSenderId: "374552544055",
+        appId: "1:374552544055:web:8bad653556894b152d50b2"
+    };
+
+    // States
+    const [db, setDb] = useState(null);
+    const [auth, setAuth] = useState(null);
+    const [user, setUser] = useState(null);
+    const [activeTab, setActiveTab] = useState('sports');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [cloudChannels, setCloudChannels] = useState([]);
+    const [masterDb, setMasterDb] = useState({ sports: [], premium: [], global: [], imported: [] });
+    const [activeStream, setActiveStream] = useState({ list: [], index: 0, title: '' });
+    const [alertConfig, setAlertConfig] = useState({ message: 'লোড হচ্ছে...', active: false });
+    
+    // UI States
+    const [showAdminModal, setShowAdminModal] = useState(false);
+    const [showImporter, setShowImporter] = useState(false);
+    const [playerSpinner, setPlayerSpinner] = useState(false);
+    const [showAutoplay, setShowAutoplay] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+    const [formData, setFormData] = useState({ name: '', group: '', category: 'sports', url: '', backups: '', logo: '' });
+
+    const videoRef = useRef(null);
+    const hlsRef = useRef(null);
+
+    const PRE_CONFIGURED_BD = [
+        { id: 'bd-tsports-1', title: 'T Sports Live HD (Server 1)', url: 'https://stream.sunplex.live/T-SPORTS/index.m3u8', group: 'BD Sports', logo: 'https://sunplex.net/iptv/logo/t-sports.jpg' },
+        { id: 'bd-tsports-2', title: 'T Sports Live (Server 2)', url: 'https://tvsen7.aynaott.com/tsportsfhd/index.m3u8', group: 'BD Sports', logo: 'https://sunplex.net/iptv/logo/t-sports.jpg' },
+        { id: 'bd-gtv', title: 'Gazi TV (GTV) HD Live', url: 'https://stream.sunplex.live/GAZI-TV/index.m3u8', group: 'BD TV', logo: 'https://sunplex.net/iptv/logo/gazi-tv.jpg' },
+        { id: 'bd-btv', title: 'BTV World Live', url: 'http://38.96.178.201:80/live/BTV/index.m3u8', group: 'BD TV', logo: 'https://sunplex.net/iptv/logo/btv.jpg' },
+        { id: 'bd-somoy', title: 'Somoy News TV HD', url: 'https://bozztv.com/rongo/rongo-somoy/index.m3u8', group: 'BD TV', logo: 'https://i.imgur.com/18m3T6f.jpg' },
+        { id: 'bd-jamuna', title: 'Jamuna TV HD', url: 'https://edge01.iptv.digijadoo.net/live/jamuna_tv/chunks.m3u8', group: 'BD TV', logo: 'https://i.imgur.com/ySyvc3o.jpg' },
+        { id: 'bd-duronto', title: 'Duronto TV (Kids)', url: 'https://tvsen4.aynaott.com/durontotv/index.m3u8', group: 'BD TV', logo: 'https://upload.wikimedia.org/wikipedia/en/d/d7/Duronto_TV_Logo.png' },
+        { id: 'bd-ekushey', title: 'Ekushey TV Live', url: 'https://ekusheyserver.com/etvlivesn.m3u8', group: 'BD TV', logo: 'https://sunplex.net/iptv/logo/ekushey-tv.jpg' }
+    ];
+
+    useEffect(() => {
+        if (typeof window !== 'undefined' && window.firebase) {
+            const firebase = window.firebase;
+            if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+            const _db = firebase.firestore();
+            const _auth = firebase.auth();
+            setDb(_db);
+            setAuth(_auth);
+
+            _auth.onAuthStateChanged(u => setUser(u));
+            _db.collection("channels").onSnapshot(snap => {
+                setCloudChannels(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+            });
+            _db.collection("settings").doc("globalAlert").onSnapshot(doc => {
+                if (doc.exists) setAlertConfig(doc.data());
+            });
+        }
+        
+        if (window.Telegram?.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+        }
+    }, []);
+
+    useEffect(() => {
+        const local = JSON.parse(localStorage.getItem('sportsx_imported_v2') || '[]');
+        setMasterDb({
+            sports: [...PRE_CONFIGURED_BD, ...cloudChannels.filter(c => c.category === 'sports')],
+            premium: [...cloudChannels.filter(c => c.category === 'premium')],
+            global: [...cloudChannels.filter(c => c.category === 'global')],
+            imported: [...cloudChannels.filter(c => c.category === 'imported'), ...local]
+        });
+    }, [cloudChannels]);
+
+    const playNode = (url, title, alts = []) => {
+        setPlayerSpinner(true);
+        setActiveStream({ list: [url, ...alts], index: 0, title });
+        
+        if (!videoRef.current) return;
+        const video = videoRef.current;
+        if (hlsRef.current) hlsRef.current.destroy();
+
+        if (window.Hls && window.Hls.isSupported()) {
+            const hls = new window.Hls();
+            hlsRef.current = hls;
+            hls.loadSource(url);
+            hls.attachMedia(video);
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                video.play().catch(() => setShowAutoplay(true));
+                setPlayerSpinner(false);
+                setShowAutoplay(false);
+            });
+            hls.on(window.Hls.Events.ERROR, (e, data) => {
+                if (data.fatal) {
+                   // Failover logic here if needed
+                }
+            });
+        } else {
+            video.src = url;
+            video.play().catch(() => setShowAutoplay(true));
+            setPlayerSpinner(false);
+        }
+    };
+
+    const handleAdminLogin = async (e) => {
+        e.preventDefault();
+        try {
+            await auth.signInWithEmailAndPassword(e.target.email.value, e.target.password.value);
+        } catch (e) { alert(e.message); }
+    };
+
+    const saveNode = async () => {
+        const data = {
+            title: formData.name, url: formData.url, category: formData.category,
+            group: formData.group || 'Live Node', logo: formData.logo,
+            altUrls: formData.backups.split(',').map(s => s.trim()).filter(Boolean)
+        };
+        try {
+            if (editingId) await db.collection("channels").doc(editingId).update(data);
+            else await db.collection("channels").add(data);
+            setEditingId(null);
+            setFormData({ name: '', group: '', category: 'sports', url: '', backups: '', logo: '' });
+            alert("Node Saved!");
+        } catch (e) { alert(e.message); }
+    };
+
+    return (
+        <div className="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans">
+            {/* Banner */}
+            {alertConfig.active && (
+                <div className="bg-emerald-950/80 border-b border-emerald-500/20 px-4 py-2 text-center text-xs text-emerald-300">
+                    <i className="fa-solid fa-bullhorn mr-2 animate-bounce"></i>{alertConfig.message}
+                </div>
+            )}
+
+            {/* Header */}
+            <header className="bg-slate-900/95 border-b border-slate-800/80 p-4 sticky top-0 z-50">
+                <div className="max-w-5xl mx-auto flex justify-between items-center">
+                    <div className="flex items-center space-x-3">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950"><i className="fa-solid fa-bolt-lightning"></i></div>
+                        <div>
+                            <h1 className="font-extrabold text-base bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent uppercase">SportsX Pro</h1>
+                        </div>
+                    </div>
+                    <div className="flex gap-2">
+                        <input type="text" placeholder="Search..." onChange={e => setSearchQuery(e.target.value.toLowerCase())} className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs hidden sm:block" />
+                        <button onClick={() => setShowAdminModal(true)} className="bg-slate-950 border border-slate-800 p-2 rounded-xl text-emerald-400"><i className="fa-solid fa-user-shield"></i></button>
+                    </div>
+                </div>
+            </header>
+
+            <main className="flex-grow max-w-5xl w-full mx-auto p-3 space-y-4">
+                {/* Player */}
+                <div className="glass-card rounded-2xl overflow-hidden aspect-video relative">
+                    <video ref={videoRef} className="w-full h-full object-contain" controls autoPlay playsInline></video>
+                    {playerSpinner && <div className="absolute inset-0 bg-slate-950/90 flex items-center justify-center">Loading Live...</div>}
+                    {showAutoplay && (
+                        <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center z-50">
+                            <button onClick={() => videoRef.current.play().then(() => setShowAutoplay(false))} className="btn-gradient px-6 py-2 rounded-xl text-xs font-bold text-slate-950">Play Live</button>
+                        </div>
+                    )}
+                </div>
+
+                {/* Tab Switcher */}
+                <div className="flex border-b border-slate-800 overflow-x-auto">
+                    {['sports', 'premium', 'global', 'imported'].map(t => (
+                        <button key={t} onClick={() => setActiveTab(t)} className={`py-3 px-6 text-xs uppercase font-bold transition ${activeTab === t ? 'text-emerald-400 border-b-2 border-emerald-400' : 'text-slate-500'}`}>{t}</button>
+                    ))}
+                </div>
+
+                {/* Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {masterDb[activeTab].filter(c => c.title.toLowerCase().includes(searchQuery)).map((ch, i) => (
+                        <div key={i} onClick={() => playNode(ch.url, ch.title, ch.altUrls)} className="glass-card p-3 rounded-xl flex items-center justify-between cursor-pointer hover:border-emerald-500/50 transition group">
+                            <div className="flex items-center space-x-3 overflow-hidden">
+                                <img src={ch.logo || `https://ui-avatars.com/api/?name=${ch.title}&background=0f172a&color=10b981`} className="w-10 h-10 object-contain rounded-lg bg-slate-950" />
+                                <div className="truncate">
+                                    <h4 className="text-xs font-bold text-slate-200 group-hover:text-emerald-400 truncate">{ch.title}</h4>
+                                    <p className="text-[9px] text-slate-500 uppercase">{ch.group}</p>
+                                </div>
+                            </div>
+                            {user && <button onClick={e => { e.stopPropagation(); deleteStream(ch.id); }} className="text-slate-600 hover:text-rose-400"><i className="fa-solid fa-trash text-xs"></i></button>}
+                        </div>
+                    ))}
+                </div>
+            </main>
+
+            {/* Admin Modal */}
+            {showAdminModal && (
+                <div className="fixed inset-0 bg-slate-950/95 z-[100] flex items-center justify-center p-4">
+                    <div className="bg-slate-900 border border-slate-800 max-w-md w-full rounded-2xl p-6">
+                        <div className="flex justify-between mb-4">
+                            <h3 className="font-bold text-emerald-400 uppercase">Admin Panel</h3>
+                            <button onClick={() => setShowAdminModal(false)}><i className="fa-solid fa-xmark"></i></button>
+                        </div>
+                        {!user ? (
+                            <form onSubmit={handleAdminLogin} className="space-y-3">
+                                <input name="email" type="email" placeholder="Email" className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs" />
+                                <input name="password" type="password" placeholder="Password" className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs" />
+                                <button type="submit" className="w-full btn-gradient p-3 rounded-lg text-slate-950 font-bold text-xs uppercase">Login</button>
+                            </form>
+                        ) : (
+                            <div className="space-y-3">
+                                <input value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Title" className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs" />
+                                <input value={formData.url} onChange={e => setFormData({...formData, url: e.target.value})} placeholder="URL" className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs" />
+                                <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs">
+                                    <option value="sports">Sports</option><option value="premium">Premium</option><option value="global">Global</option>
+                                </select>
+                                <button onClick={saveNode} className="w-full btn-gradient p-3 rounded-lg text-slate-950 font-bold text-xs">SAVE NODE</button>
+                                <button onClick={() => auth.signOut()} className="w-full text-rose-400 text-[10px] uppercase font-bold mt-2">Sign Out</button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
