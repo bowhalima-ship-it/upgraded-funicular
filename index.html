@@ -35,6 +35,9 @@
             justify-content: center;
             flex-direction: column;
         }
+        /* New Upgrade CSS */
+        .img-cache { transition: opacity 0.3s ease; }
+        .img-loading { opacity: 0.5; filter: blur(2px); }
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-emerald-500 selection:text-slate-950">
@@ -332,6 +335,76 @@
         const auth = firebase.auth();
         const storage = firebase.storage();
 
+        // ==========================================
+        // UPGRADE 1: INDEXEDDB CACHE ENGINE
+        // ==========================================
+        const DB_NAME = "SportsX_FastCache";
+        const DB_VERSION = 4;
+        let idb = null;
+
+        const initCacheDB = () => {
+            return new Promise((resolve) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (e) => {
+                    const database = e.target.result;
+                    if (!database.objectStoreNames.contains("channels")) database.createObjectStore("channels", { keyPath: "id" });
+                    if (!database.objectStoreNames.contains("images")) database.createObjectStore("images");
+                };
+                request.onsuccess = (e) => { idb = e.target.result; resolve(); };
+                request.onerror = () => resolve(null);
+            });
+        };
+
+        // Save channel list to Offline DB
+        const cacheOfflineChannels = (list) => {
+            if (!idb) return;
+            const tx = idb.transaction("channels", "readwrite");
+            const store = tx.objectStore("channels");
+            list.forEach(ch => store.put(ch));
+        };
+
+        // Fetch Offline Cache for Zero-Lag startup
+        const getOfflineChannels = () => {
+            return new Promise((resolve) => {
+                if (!idb) return resolve([]);
+                const tx = idb.transaction("channels", "readonly");
+                const req = tx.objectStore("channels").getAll();
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve([]);
+            });
+        };
+
+        // ==========================================
+        // UPGRADE 2: THUMBNAIL CACHE ENGINE
+        // ==========================================
+        const getOptimizedLogo = async (url) => {
+            if (!url || !url.startsWith('http') || !idb) return url;
+            return new Promise((resolve) => {
+                const tx = idb.transaction("images", "readonly");
+                const store = tx.objectStore("images");
+                const req = store.get(url);
+                req.onsuccess = async () => {
+                    if (req.result) resolve(req.result); // Serve from cache
+                    else {
+                        // Fetch and store silently
+                        try {
+                            const res = await fetch(url);
+                            const blob = await res.blob();
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                                const base64 = reader.result;
+                                const wtx = idb.transaction("images", "readwrite");
+                                wtx.objectStore("images").put(base64, url);
+                                resolve(base64);
+                            };
+                            reader.readAsDataURL(blob);
+                        } catch (e) { resolve(url); }
+                    }
+                };
+                req.onerror = () => resolve(url);
+            });
+        };
+
         const video = document.getElementById('main-player');
         const spinner = document.getElementById('player-spinner');
         const spinnerText = document.getElementById('player-spinner-text');
@@ -397,6 +470,16 @@
         let activeStreamTitle = '';
 
         document.addEventListener('DOMContentLoaded', async () => {
+            // Smart Cache Init
+            await initCacheDB();
+            
+            // Zero-Lag Startup: Load from Offline Cache first
+            const cached = await getOfflineChannels();
+            if (cached.length > 0) {
+                cloudChannelsList = cached;
+                mergeAllDatabases();
+            }
+
             loadImportedPlaylists();
             switchTab('sports'); // Render immediately
             loadSavedGitHubSyncConfig();
@@ -514,6 +597,9 @@
                 snapshot.forEach(doc => {
                     cloudChannelsList.push({ id: doc.id, ...doc.data() });
                 });
+                
+                // Background Sync: Save to IndexedDB
+                cacheOfflineChannels(cloudChannelsList);
                 mergeAllDatabases();
             }, error => {
                 console.warn("Firestore collection synced in read-only offline fallback:", error);
@@ -649,7 +735,7 @@
         }
 
         // Render Cards dynamically based on selected tabs
-        function renderChannelsList() {
+        async function renderChannelsList() {
             const grid = document.getElementById('channels-grid');
             grid.innerHTML = '';
 
@@ -675,14 +761,17 @@
 
             const isAdmin = auth.currentUser !== null;
 
-            sourceList.forEach((ch) => {
+            for (const ch of sourceList) {
                 const card = document.createElement('div');
                 card.className = 'glass-card rounded-xl p-3 flex items-center justify-between hover:border-emerald-500/30 hover:bg-slate-900/40 transition duration-300 group cursor-pointer relative';
                 
                 const initialsFallback = getSvgInitialsLogo(ch.title);
-                const logoHtml = ch.logo ? 
-                    `<img src="${ch.logo}" class="w-10 h-10 object-contain rounded-lg bg-slate-950 p-1" onerror="this.onerror=null; this.src='${initialsFallback}';">` :
-                    `<img src="${initialsFallback}" class="w-10 h-10 object-contain rounded-lg bg-slate-950 p-1">`;
+                
+                // Optimized Logo Caching Logic
+                const cachedLogo = await getOptimizedLogo(ch.logo);
+                const logoSrc = cachedLogo || initialsFallback;
+
+                const logoHtml = `<img src="${logoSrc}" class="w-10 h-10 object-contain rounded-lg bg-slate-950 p-1 img-cache img-loading" onload="this.classList.remove('img-loading')" onerror="this.onerror=null; this.src='${initialsFallback}';">`;
 
                 // Handle alternative arrays
                 const altString = ch.altUrls ? ch.altUrls.join(',') : '';
@@ -712,7 +801,7 @@
                     </div>
                 `;
                 grid.appendChild(card);
-            });
+            }
         }
 
         // Play engine initialization (with explicit Alt String processing)
