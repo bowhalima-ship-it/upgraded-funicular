@@ -1,6 +1,212 @@
 <!DOCTYPE html>
 <html lang="bn">
 <head>
+  <style>
+        /* ১. রিসেট এবং বডি স্টাইল */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #0a0e14; /* প্রিলোডারের সাথে ম্যাচিং ডার্ক কালার */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden; /* লোড হওয়ার সময় স্ক্রল বন্ধ থাকবে */
+        }
+
+        /* ২. প্রিলোডার মেইন কন্টেইনার */
+        #preloader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100vh;
+            background: radial-gradient(circle, #1a202c 0%, #0a0e14 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 0.8s ease-out, visibility 0.8s;
+        }
+
+        /* ৩. ইঞ্জিনের গিয়ার অ্যানিমেশন */
+        .engine-container {
+            position: relative;
+            width: 150px;
+            height: 150px;
+        }
+
+        /* বড় গিয়ার (Outer Engine) */
+        .gear-outer {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border: 8px dashed #3b82f6;
+            border-radius: 50%;
+            animation: spin 4s linear infinite;
+        }
+
+        /* ছোট গিয়ার (Inner Engine) */
+        .gear-inner {
+            position: absolute;
+            top: 25px;
+            left: 25px;
+            width: 100px;
+            height: 100px;
+            border: 6px dashed #10b981;
+            border-radius: 50%;
+            animation: spin-reverse 2s linear infinite;
+        }
+
+        /* ইঞ্জিনের মাঝখানের কোর */
+        .engine-core {
+            position: absolute;
+            top: 55px;
+            left: 55px;
+            width: 40px;
+            height: 40px;
+            background: #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 20px #3b82f6, 0 0 40px #10b981;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* ৪. টেক্সট এবং প্রগ্রেস বার */
+        .loading-text {
+            margin-top: 40px;
+            color: #ffffff;
+            font-size: 18px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            font-weight: 300;
+        }
+
+        .progress-bar-container {
+            width: 250px;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.1);
+            margin-top: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #3b82f6, #10b981);
+            transition: width 0.4s ease;
+        }
+
+        /* ৫. অ্যানিমেশন কিফ্রেমসমূহ */
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes spin-reverse {
+            from { transform: rotate(360deg); }
+            to { transform: rotate(0deg); }
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.1); opacity: 1; }
+        }
+
+        /* লোডিং শেষ হলে হাইড করার ক্লাস */
+        .loader-hidden {
+            opacity: 0;
+            visibility: hidden;
+        }
+
+        /* ৬. মেইন কন্টেন্ট স্টাইল */
+        #main-content {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 1s ease-in;
+            padding: 50px;
+            color: white;
+            text-align: center;
+        }
+
+        .content-visible {
+            opacity: 1 !important;
+            transform: translateY(0) !important;
+        }
+
+        /* সাধারণ কিছু ডেমো কন্টেন্ট স্টাইল */
+        .card {
+            background: #1e293b;
+            padding: 30px;
+            border-radius: 15px;
+            max-width: 600px;
+            margin: 50px auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- প্রিলোডার সেকশন -->
+    <div id="preloader">
+        <div class="engine-container">
+            <div class="gear-outer"></div>
+            <div class="gear-inner"></div>
+            <div class="engine-core"></div>
+        </div>
+        <div class="loading-text" id="status">System Starting...</div>
+        <div class="progress-bar-container">
+            <div class="progress-fill" id="progress"></div>
+        </div>
+    </div>
+    
+    <script>
+        // জাভাস্ক্রিপ্ট লোডিং লজিক
+        window.addEventListener('DOMContentLoaded', () => {
+            const preloader = document.getElementById('preloader');
+            const mainContent = document.getElementById('main-content');
+            const progress = document.getElementById('progress');
+            const statusText = document.getElementById('status');
+
+            let width = 0;
+            
+            // একটি ফেক প্রগ্রেস বার এনিমেশন (১০০% হওয়া পর্যন্ত)
+            const loadingInterval = setInterval(() => {
+                if (width >= 100) {
+                    clearInterval(loadingInterval);
+                    finishLoading();
+                } else {
+                    width += Math.random() * 15; // রেন্ডম স্পিডে লোড হবে
+                    if (width > 100) width = 100;
+                    progress.style.width = width + '%';
+                    
+                    // স্ট্যাটাস টেক্সট পরিবর্তন
+                    if(width > 30) statusText.innerText = "Initializing Engine...";
+                    if(width > 70) statusText.innerText = "Loading Modules...";
+                    if(width >= 100) statusText.innerText = "Ready!";
+                }
+            }, 200);
+
+            function finishLoading() {
+                // ৫ সেকেন্ড অপেক্ষা করে প্রিলোডার সরিয়ে মেইন কন্টেন্ট দেখানো
+                setTimeout(() => {
+                    preloader.classList.add('loader-hidden');
+                    document.body.style.overflow = 'auto'; // স্ক্রল অন করা
+                    mainContent.classList.add('content-visible');
+                    
+                    // মেমোরি বাঁচানোর জন্য প্রিলোডার রিমুভ করা
+                    setTimeout(() => {
+                        preloader.style.display = 'none';
+                    }, 800);
+                }, 500);
+            }
+        });
+    </script>
+</body>
+    </html>
+    
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Delta Settelite TV BD</title>
@@ -59,7 +265,7 @@
                         <i class="fa-solid fa-bolt-lightning text-lg animate-pulse"></i>
                     </div>
                     <div>
-                        <h1 class="font-extrabold text-base tracking-wider bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">SPORTSX PRO</h1>
+                        <h1 class="font-extrabold text-base tracking-wider bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">Delta Settelite TV</h1>
                         <span class="text-[9px] text-slate-400 font-mono block">Develop - Yasin Arafat Zero-Lag Streaming</span>
                     </div>
                 </div>
